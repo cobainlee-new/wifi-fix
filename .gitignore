@@ -1,0 +1,4 @@
+out/
+app/wifi-fix/bin/
+app/wifi-fix/files/8188eu.ko
+*.zip

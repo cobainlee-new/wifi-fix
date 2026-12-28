@@ -1,0 +1,45 @@
+diff --git a/Makefile b/Makefile
+index 3d08dac..f5c0f3b 100644
+--- a/Makefile
++++ b/Makefile
+@@ -81,7 +81,7 @@ CONFIG_80211W = y
+ CONFIG_REDUCE_TX_CPU_LOADING = n
+ CONFIG_BR_EXT = y
+ CONFIG_TDLS = n
+-CONFIG_WIFI_MONITOR = y
++CONFIG_WIFI_MONITOR = n
+ CONFIG_MCC_MODE = n
+ CONFIG_APPEND_VENDOR_IE_ENABLE = n
+ CONFIG_RTW_NAPI = y
+@@ -109,7 +109,7 @@ endif
+ CONFIG_RTW_DEBUG = y
+ # default log level is _DRV_INFO_ = 4,
+ # please refer to "How_to_set_driver_debug_log_level.doc" to set the available level.
+-CONFIG_RTW_LOG_LEVEL = 4
++CONFIG_RTW_LOG_LEVEL = 3
+ 
+ # enable /proc/net/rtlxxxx/ debug interfaces
+ CONFIG_PROC_DEBUG = y
+@@ -142,7 +142,8 @@ CONFIG_LAYER2_ROAMING = y
+ #bit0: ROAM_ON_EXPIRED, #bit1: ROAM_ON_RESUME, #bit2: ROAM_ACTIVE
+ CONFIG_ROAMING_FLAG = 0x3
+ ###################### Platform Related #######################
+-CONFIG_PLATFORM_I386_PC = y
++CONFIG_PLATFORM_I386_PC = n
++CONFIG_PLATFORM_ARM_PSC = y
+ CONFIG_PLATFORM_RPI_ARM = n
+ CONFIG_PLATFORM_RPI_ARM64 = n
+ CONFIG_PLATFORM_ANDROID_X86 = n
+@@ -1346,6 +1347,12 @@ else ifeq ($(CONFIG_SEC_AMSDU_MODE), disable)
+ EXTRA_CFLAGS += -DRTW_AMSDU_MODE=2
+ endif
+ 
++# the PlayStation Classic (MT8167, 32-bit ARM, Linux 4.4.22): KSRC, KVER, ARCH and CROSS_COMPILE come from outside
++ifeq ($(CONFIG_PLATFORM_ARM_PSC), y)
++EXTRA_CFLAGS += -DCONFIG_LITTLE_ENDIAN
++EXTRA_CFLAGS += -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT
++endif
++
+ ifeq ($(CONFIG_PLATFORM_I386_PC), y)
+ EXTRA_CFLAGS += -DCONFIG_LITTLE_ENDIAN
+ EXTRA_CFLAGS += -DCONFIG_IOCTL_CFG80211 -DRTW_USE_CFG80211_STA_EVENT
