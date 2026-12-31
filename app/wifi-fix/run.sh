@@ -7,7 +7,7 @@
 cd "$AB_APP_DIR" || exit 1
 LOG=$AB_APP_DIR/last-run.txt
 [ -f "$LOG" ] && mv -f "$LOG" "$AB_APP_DIR/last-run.prev.txt"
-echo "Wi-Fi Fix 1.0 - $(date)" > "$LOG"
+echo "Wi-Fi Fix 1.1 - $(date)" > "$LOG"
 
 [ -d /tmp/lib ] && LD_LIBRARY_PATH="/tmp/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" && export LD_LIBRARY_PATH
 SDL_AUDIODRIVER=dummy
@@ -60,7 +60,7 @@ while :; do
 		"Triangle: save a report on the stick" "Circle: exit"
 	case $KEY in
 	X)
-		ask XO "Installs a Wi-Fi driver for the TP-Link TL-WN725N in the console's AutoBleem files. The kernel is not touched, and the original can be put back at any time." " " \
+		ask XO "Installs a Wi-Fi driver for the TP-Link TL-WN725N, and a part that keeps the Wi-Fi connected in the background, in the console's AutoBleem files. The kernel is not touched, and the original can be put back at any time." " " \
 			"The screen can go dark for a few seconds." " " "Cross: install" "Circle: cancel"
 		[ "$KEY" = X ] || continue
 		work install

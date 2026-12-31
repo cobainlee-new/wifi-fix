@@ -4,8 +4,8 @@
  *
  *   - the Wi-Fi on and off, restarted; networks around, saved ones (connect, password changed or shown, automatic or not,
  *     which comes first, forget), a hidden one typed in; what the connection is like, and a test of it
- *   - Wi-Fi fix: install the driver, put the original AutoBleem back, a report. That work is system.sh's, in a session of
- *     its own, so leaving the App cannot stop it half way
+ *   - Wi-Fi fix: install the driver and the background part, put the original AutoBleem back, a report. That work is
+ *     system.sh's, in a session of its own, so leaving the App cannot stop it half way
  * AutoBleem's own wpa_supplicant and dhcpcd do the Wi-Fi; this program only talks to them (the control socket, its text
  * protocol) and the networks are kept where AutoBleem keeps them (/etc/wpa_supplicant.conf), so its Network screen sees
  * the same ones. A network is saved only once it connected.
@@ -31,11 +31,14 @@
 #include <signal.h>
 #include <dirent.h>
 #include <ifaddrs.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <net/if.h>
+#include <net/if_arp.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <SDL.h>
@@ -46,7 +49,7 @@
 
 #define W 1280
 #define H 720
-#define VERSION "1.0"
+#define VERSION "1.1"
 
 /* colours */
 #define C_BG 0x0a1226
@@ -2747,6 +2750,22 @@ static int knock(const char *address, int port, int wait_ms)
 	return (int)(SDL_GetTicks() - t1);
 }
 
+/* what the console remembers of this address forgotten, so that an answer seen later is a new one: 1 when it is */
+static int forget_neighbour(const char *address)
+{
+	struct arpreq q;
+	struct sockaddr_in *a = (struct sockaddr_in *)&q.arp_pa;
+	int fd = socket(AF_INET, SOCK_DGRAM, 0), ok;
+
+	memset(&q, 0, sizeof(q));
+	a->sin_family = AF_INET;
+	snprintf(q.arp_dev, sizeof(q.arp_dev), "%.15s", iface);
+	ok = fd >= 0 && inet_pton(AF_INET, address, &a->sin_addr) == 1 && (ioctl(fd, SIOCDARP, &q) == 0 || errno == ENXIO || errno == ENOENT);
+	if (fd >= 0)
+		close(fd);
+	return ok;
+}
+
 /* did the router answer for its address? (one with every port closed and silent still does) */
 static int neighbour(const char *address)
 {
@@ -2769,13 +2788,15 @@ static void net_test(const char *out_file, const char *router)
 	FILE *f = fopen(out_file, "w");
 	struct addrinfo hints, *found = NULL;
 	char address[64] = "";
-	int ms;
+	int ms, forgotten;
 
 	if (!f)
 		_exit(1);
 	setvbuf(f, NULL, _IONBF, 0);
-	ms = router[0] ? knock(router, 53, 2000) : -1;
-	fprintf(f, "%s\n", ms >= 0 || (router[0] && neighbour(router)) ? "ok" : "no");
+	/* the address is asked for again: with a connection that died, the console still had the router's from before */
+	forgotten = router[0] && forget_neighbour(router);
+	ms = router[0] ? knock(router, 53, 3000) : -1;
+	fprintf(f, "%s\n", ms >= 0 || (forgotten && neighbour(router)) ? "ok" : "no");
 	memset(&hints, 0, sizeof(hints));
 	hints.ai_family = AF_INET;
 	hints.ai_socktype = SOCK_STREAM;
@@ -2986,6 +3007,8 @@ static void system_short(const char **text, Uint32 *color)
 		*text = "Original", *color = C_TEXT;
 	else if (sys_is("installed"))
 		*text = "With the Wi-Fi fix", *color = C_OK;
+	else if (sys_is("update"))
+		*text = "Install the fix again to update";
 	else if (sys_is("undone") || sys_is("waiting"))
 		*text = "Unplug the power for 10 seconds";
 	else if (sys_is("again") || sys_is("old"))
@@ -3022,7 +3045,8 @@ static void screen_system(void)
 		if (i == S_INSTALL) {
 			static const char *yes[] = { "Install", "Cancel" };
 			if (popup(sys_is("installed") ? "The Wi-Fi fix is installed already. Install it once more?"
-				  : "Install the Wi-Fi driver for the TP-Link TL-WN725N (RTL8188EU)?\nThe kernel is not touched, and the original AutoBleem can be put back at any time.",
+				  : sys_is("update") ? "Add the part that keeps the Wi-Fi connected?\nIt runs in the background and starts with the console. The original AutoBleem can be put back at any time."
+				  : "Install the Wi-Fi driver for the TP-Link TL-WN725N (RTL8188EU), and the part that keeps the Wi-Fi connected in the background?\nThe kernel is not touched, and the original AutoBleem can be put back at any time.",
 				  yes, 2, sys_is("installed")) != 0)
 				continue;
 			rc = run_system("install", "Installing - do not turn the console off", out, sizeof(out));

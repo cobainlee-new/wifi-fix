@@ -1,0 +1,15 @@
+[Unit]
+Description=Wi-Fi Fix: keeps the Wi-Fi connection alive
+After=dhclient.service bluetooth.service
+
+[Service]
+ExecStart=/bin/sh /etc/wifi-fix/keep.sh
+Restart=on-failure
+RestartSec=10
+# a wpa_supplicant it had to start by hand goes on without it
+KillMode=process
+Nice=10
+StandardOutput=null
+
+[Install]
+WantedBy=multi-user.target

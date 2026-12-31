@@ -1,5 +1,5 @@
 ================================================================================
-                       Wi-Fi Fix - AutoBleem 2 App, v1.0
+                       Wi-Fi Fix - AutoBleem 2 App, v1.1
                               by Cobain Lee
 ================================================================================
 
@@ -17,6 +17,12 @@ FIRST TIME, WITH A TL-WN725N
    only suspends the console, and the old driver stays in use.
 3. Start this App again and connect under Networks.
 Other Wi-Fi sticks that AutoBleem knows need no fix: use the menu as it is.
+
+FROM VERSION 1.0
+----------------
+Copy this version over the old one, start the App and choose Wi-Fi fix > Install
+the Wi-Fi fix. It adds the background part (below). It works at once, there is
+nothing to unplug. Your networks stay.
 
 THE MENU
 --------
@@ -37,6 +43,20 @@ A network is saved only once it connected. The networks are kept where AutoBleem
 keeps them, so its own Network screen sees them too. The Wi-Fi goes on after you
 leave the App.
 
+THE BACKGROUND PART
+-------------------
+The Wi-Fi fix also installs a small program that starts with the console:
+- Every minute it sends a signal to the router. Some routers forget a console
+  that sends nothing for some minutes: it still says "Connected", but nothing
+  works any more.
+- When the router does not answer all the same, it connects again, and if that
+  is not enough it restarts the Wi-Fi. In a game it waits until the game ends.
+- In the menus and in tools it lets Bluetooth controllers rest between two
+  reports, 20 ms, which leaves more room to the Wi-Fi. In games they are as
+  usual.
+It writes nothing to the console's storage. "Restore the original AutoBleem"
+takes it away.
+
 BACK TO THE ORIGINAL AUTOBLEEM
 ------------------------------
 1. Wi-Fi fix > Restore the original AutoBleem. Keep your networks, or forget
@@ -52,6 +72,8 @@ In AutoBleem's files on the console (/data/autobleem/rootfs):
 - Realtek's driver 5.13.3 (8188eu.ko) in place of the old r8188eu. The old one
   knows only "wireless extensions"; AutoBleem's network programs need nl80211.
 - The driver's settings: 20 MHz channels, no power saving.
+- The background part: etc/wifi-fix/keep.sh, and wifi-fix.service, which starts
+  it with the console.
 - Only while the Wi-Fi is off: a file that keeps the driver from starting.
 The kernel, the boot partition and Sony's files are not touched.
 
@@ -62,8 +84,8 @@ networks and the addresses of your devices. Look through it before you post it.
 
 KNOWN LIMIT
 -----------
-A DualShock 4 connected over Bluetooth can slow the Wi-Fi down a lot. For big
-downloads switch the pad off (hold PS for about 10 seconds) or use a cable.
+Bluetooth and Wi-Fi share the same air. The background part leaves the Wi-Fi
+more room, but a DualShock 4 connected over Bluetooth can still slow it down.
 
 TO REMOVE
 ---------

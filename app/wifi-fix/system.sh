@@ -2,9 +2,11 @@
 # Wi-Fi Fix: the part that changes the console. (C) Cobain Lee.
 #   system.sh status | install | undo | undo-all | off | on | report
 #
-# install puts two things into AutoBleem's own system layer (/data/autobleem/rootfs, seen as / while it runs):
+# install puts these things into AutoBleem's own system layer (/data/autobleem/rootfs, seen as / while it runs):
 #   lib/modules/4.4.22/extra/8188eu.ko   Realtek's nl80211 driver for the RTL8188EU
 #   etc/modprobe.d/wifi-fix.conf         the driver's options, and the old wext-only r8188eu on the blacklist
+#   etc/wifi-fix/keep.sh                 the part in the background, which keeps the connection alive (see there)
+#   etc/systemd/system/wifi-fix.service  starts it with the console, by a link in multi-user.target.wants
 # The old driver is kept in $STATE and taken out of the list of drivers, not only blacklisted: a modprobe without
 # blacklists (busybox) would load both for the same stick. Undo puts it back.
 # The kernel, the boot partition and Sony's files are not touched. Flashing AutoBleem again removes all of it.
@@ -23,6 +25,9 @@ KO=$MODDIR/extra/8188eu.ko
 OLDKO=$MODDIR/kernel/drivers/staging/rtl8188eu/r8188eu.ko
 CONF=$R/etc/modprobe.d/wifi-fix.conf
 STATE=$R/etc/wifi-fix
+KEEP=$STATE/keep.sh
+UNIT=$R/etc/systemd/system/wifi-fix.service
+WANTS=$R/etc/systemd/system/multi-user.target.wants/wifi-fix.service
 LAYER=$R/data/autobleem/rootfs
 OFFCONF=$R/etc/modprobe.d/wifi-fix-off.conf
 WPACONF=$R/etc/wpa_supplicant.conf
@@ -46,6 +51,13 @@ index_modules() {
 }
 
 installed() { [ -f "$KO" ] && [ -f "$CONF" ]; }
+
+# is the background part there, as this version has it?
+kept() { [ -L "$WANTS" ] && same_as_here "$KEEP" keep.sh && same_as_here "$UNIT" wifi-fix.service; }
+same_as_here() { [ -n "$(want_of "$2")" ] && [ "$(sum_of "$1")" = "$(want_of "$2")" ]; }
+
+# what is left of the fix, whole or not
+traces() { [ -d "$STATE" ] || [ -e "$KO" ] || [ -e "$CONF" ] || [ -e "$UNIT" ] || [ -L "$WANTS" ]; }
 
 make_writable() {
 	[ -n "$R" ] && return 0
@@ -78,12 +90,15 @@ wlan() {
 restore() {
 	bad=
 	[ ! -e "$OFFCONF" ] || radio 0
+	if [ -e "$UNIT" ]; then systemctl stop wifi-fix.service; fi
+	rm -f "$WANTS" "$UNIT" "$UNIT.new" "$KEEP" "$KEEP.new"
+	systemctl daemon-reload
 	rm -f "$CONF" "$CONF.new" "$KO" "$KO.new" "$OFFCONF" "$OFFCONF.new"
 	if [ -f "$STATE/r8188eu.ko.orig" ] && [ ! -f "$OLDKO" ]; then
 		put "$STATE/r8188eu.ko.orig" "$OLDKO" 644 || bad=1
 	fi
 	index_modules || echo "depmod failed (AutoBleem runs it again at every start)"
-	if [ -e "$KO" ] || [ -e "$CONF" ] || [ -e "$OFFCONF" ]; then bad=1; fi
+	if [ -e "$KO" ] || [ -e "$CONF" ] || [ -e "$OFFCONF" ] || [ -e "$UNIT" ] || [ -L "$WANTS" ]; then bad=1; fi
 	if [ -z "$bad" ]; then rm -rf "$STATE"; fi
 	sync
 	[ -z "$bad" ]
@@ -106,7 +121,7 @@ refuse() {
 
 do_install() {
 	[ "$(kernel)" = "$KVER" ] || refuse "this driver is for kernel $KVER, the console runs $(kernel)"
-	for f in 8188eu.ko; do
+	for f in 8188eu.ko keep.sh wifi-fix.service; do
 		[ -n "$(want_of $f)" ] && [ "$(sum_of "$HERE/files/$f")" = "$(want_of $f)" ] ||
 			refuse "the file $f on the stick is damaged, copy the App again"
 	done
@@ -118,6 +133,9 @@ do_install() {
 	*) [ "$free" -ge 8192 ] || refuse "the console's storage is almost full ($free KB free)" ;;
 	esac
 	make_writable
+	# the driver that runs now is this one: the console need not start again for it
+	running=
+	installed && same_as_here "$KO" 8188eu.ko && [ -d "$R/sys/module/8188eu" ] && [ ! -d "$R/sys/module/r8188eu" ] && running=1
 
 	mkdir -p "$STATE" || refuse "the console's system files cannot be written"
 	if [ -f "$OLDKO" ] && [ ! -f "$STATE/r8188eu.ko.orig" ]; then
@@ -135,7 +153,15 @@ do_install() {
 	rm -f "$OLDKO"
 	index_modules || failed "the list of drivers could not be made"
 	grep -q '^alias usb:v0BDAp8179.* r8188eu$' "$MODDIR/modules.alias" && failed "the old driver is still in the list of drivers"
+	put "$HERE/files/keep.sh" "$KEEP" 755 && put "$HERE/files/wifi-fix.service" "$UNIT" 644 && mkdir -p "${WANTS%/*}" &&
+		ln -sfn /etc/systemd/system/wifi-fix.service "$WANTS" || failed "the background part could not be written"
 	sync
+	systemctl daemon-reload
+	systemctl restart wifi-fix.service || echo "the background part starts with the console"
+	if [ -n "$running" ]; then
+		echo "Installed and in use: nothing to unplug."
+		return
+	fi
 	echo "Installed. Now unplug the power cable for 10 seconds: the power button only suspends the console."
 }
 
@@ -154,7 +180,7 @@ do_undo() {
 		forget_all || { echo "The saved networks could not be deleted. Nothing else was changed."; exit 1; }
 		gone=" The saved networks are gone."
 	fi
-	if ! installed && [ ! -d "$STATE" ] && [ ! -e "$KO" ] && [ ! -e "$CONF" ] && [ ! -e "$OFFCONF" ]; then
+	if ! traces && [ ! -e "$OFFCONF" ]; then
 		sync
 		echo "This is the original AutoBleem already: the Wi-Fi fix is not installed.$gone"
 		exit 0
@@ -199,9 +225,9 @@ is() {
 }
 
 do_status() {
-	if ! installed && [ -d "$R/sys/module/8188eu" ]; then
+	if ! traces && [ -d "$R/sys/module/8188eu" ]; then
 		is undone "The original AutoBleem is back, but the new driver runs until you unplug the power cable for 10 seconds."
-	elif ! installed && { [ -e "$KO" ] || [ -e "$CONF" ] || [ -d "$STATE" ]; }; then
+	elif ! installed && traces; then
 		is broken "Something was interrupted. Restore the original AutoBleem, then install again."
 	elif ! installed; then
 		is original "Original AutoBleem: the Wi-Fi fix is not installed."
@@ -210,8 +236,14 @@ do_status() {
 	# first: the old one cannot be unloaded, and while it is there it keeps the stick, even with the new one loaded too
 	elif [ -d "$R/sys/module/r8188eu" ]; then
 		is waiting "Installed, but the old driver is still running. Unplug the power cable for 10 seconds: the power button only suspends the console."
+	elif ! kept; then
+		is update "Installed, without the part of this version that keeps the connection alive. Install the Wi-Fi fix again to add it."
 	elif [ -d "$R/sys/module/8188eu" ]; then
-		is installed "Installed and in use."
+		if systemctl is-active wifi-fix.service > /dev/null 2>&1; then
+			is installed "Installed and in use. The connection is kept alive."
+		else
+			is installed "Installed and in use, but the part that keeps the connection alive does not run: unplug the power cable for 10 seconds."
+		fi
 	else
 		is installed "Installed. No Wi-Fi stick is using it now."
 	fi
@@ -244,6 +276,8 @@ do_report() {
 	echo "== wpa_supplicant"; { ps -ef 2>/dev/null || ps; } | grep -E "wpa_supplicant|dhcpcd" | grep -v grep
 	run wpa_cli -p /var/run/wpa_supplicant -i wlan0 status
 	run systemctl status dhclient --no-pager
+	echo "== background part"; tail -n 60 /tmp/wifi-fix-keep.txt 2>&1
+	run systemctl status wifi-fix --no-pager
 	run journalctl -b -u dhclient --no-pager
 	echo "== kernel log"; dmesg | grep -iE "8188|RTW|cfg80211|wlan|usb [0-9]" | tail -n 150
 	echo "Report saved."

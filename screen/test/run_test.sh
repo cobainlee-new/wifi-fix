@@ -1,8 +1,9 @@
 #!/bin/bash
 # Tries abwifi-host against fake_wpa.py inside the build image, with scripted buttons and screenshots; every scenario by default:
 #   docker run --rm --security-opt seccomp=unconfined -v "<mods/wifi-fix>:/work" ghcr.io/autobleem2/autobleem-build:latest bash /work/screen/test/run_test.sh [scenario...]
+# "deadrouter" (alone, with --cap-add NET_ADMIN) is not among them: it changes the container's own network
 set -u
-ALL="original main details saved change changewrong showcoded forget connect auto first hidden restart dead off offboot nostick fix restore restoreall failed report undone padback"
+ALL="original main details saved change changewrong showcoded forget connect auto first hidden restart dead off offboot nostick fix update restore restoreall failed report undone padback"
 if [ $# != 1 ] || [ "$1" = all ]; then
 	[ $# = 0 ] || [ "${1:-}" = all ] && set -- $ALL
 	rm -rf /tmp/res; mkdir -p /tmp/res
@@ -48,7 +49,7 @@ echo "\$1" >> $OUT/calls
 case \$1 in
 status) echo "state: \$(cat $T/state)"; echo "Text of \$(cat $T/state)." ;;
 off|on) exec sh $T/app/real.sh \$1 ;;
-install) sleep 1; [ -e $T/fails ] && { echo "The files could not be written. The original files are back."; exit 1; }; echo waiting > $T/state; echo "Installed. Now unplug the power cable for 10 seconds: the power button only suspends the console." ;;
+install) sleep 1; [ -e $T/again ] && { . $T/again; exit; }; [ -e $T/fails ] && { echo "The files could not be written. The original files are back."; exit 1; }; echo waiting > $T/state; echo "Installed. Now unplug the power cable for 10 seconds: the power button only suspends the console." ;;
 undo|undo-all) sleep 1; echo undone > $T/state; [ \$1 = undo ] || printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\n' > $CONF; echo "The original AutoBleem is back. Now unplug the power cable for 10 seconds: the power button only suspends the console." ;;
 report) echo "== kernel log"; echo "Report saved" ;;
 esac
@@ -76,6 +77,10 @@ original)	# the original AutoBleem with the TL-WN725N: only the fix can be used,
 main)	# the scan, a password typed (12345678), connected and saved; the others stay as they were
 	keys @1-main ok +2600 @2-list down down down down down @3-last ok +300 up @4-keyboard ok right ok right ok right ok right ok right ok right ok right ok @5-typed start +1000 @6-connecting +4500 @7-connected ok +300 @8-list back @9-main;;
 details) keys down down down ok +400 @1-details ok +7000 @2-test ok back; export AB_WIFI_TESTHOST=localhost;;
+deadrouter)	# joined, but nobody is there any more, and the console has the router's answer from before
+	mv $T/net/wlan0 $T/net/eth0; FAKE=; python3 -u /work/screen/test/fake_wpa.py $T/ctrl eth0 connected $CONF >> $OUT/fake.log 2>&1 & sleep 0.6
+	D=${ROUTER:-$(hostname -i | sed "s/[0-9]*$/250/")}; python3 /work/screen/test/router.py $D ${OLD-old} || bad "needs NET_ADMIN"; cat /proc/net/arp >> $OUT/abwifi.log
+	keys down down down ok +400 @1-details ok +20000 @2-test ok back;;
 saved) keys down ok +300 @1-saved ok +300 @2-options down down ok +300 @3-password ok back back;;
 change) sed -i 's/abcdefgh/abcdefgX/' $CONF; keys down ok down ok down ok +300 @1-keyboard triangle down right right right right right ok @2-typed start +5000 @3-done ok back;;	# X out, h in
 changewrong) keys down ok ok down ok +300 ok start +6000 @1-wrong down ok +300 @2-after;;	# one letter more: wrong
@@ -93,6 +98,7 @@ offboot) echo "blacklist 8188eu" > $T/etc/modprobe.d/wifi-fix-off.conf; FAKE=; m
 	keys @1-off ok @2-blocked down down down down ok +9000 @3-on;;	# switched on again with the Wi-Fi off
 nostick) FAKE=; mv $T/net/wlan0 $T/away; keys ok +300 @1-none +4000; (until grep -qs "Plug the Wi-Fi" $OUT/abwifi.log; do sleep 0.2; done; mv $T/away $T/net/wlan0) & keys +4000 @2-plugged;;
 fix) echo original > $T/state; rm -r $T/net/wlan0/phy80211; FAKE=; keys up up ok ok +300 @1-ask ok +2000 @2-done ok +300 @3-state back @4-main;;
+update) echo update > $T/state; printf 'echo installed > %s/state; echo "Installed and in use: nothing to unplug."\n' $T > $T/again; keys +200 @1-main up up ok +300 @2-state ok +300 @3-ask ok +2000 @4-done ok +300 back @5-main;;
 restore) keys up up ok down ok +300 @1-ask up up ok +2000 @2-done ok +300 back @3-main;;
 restoreall) keys up up ok down ok +300 up ok +2500 @1-done ok +300 back down down down @2-main;;
 failed) echo original > $T/state; touch $T/fails; keys up up ok ok ok +2000 @1-failed ok back;;
@@ -110,6 +116,7 @@ case $S in
 original) ok "said why" 'said "Install the Wi-Fi fix first"'; ok "nothing was started" '! grep -q "systemctl\|supplicant" $OUT/calls';;
 main) ok "connected" 'said "Connected to \"Willow\""'; ok "saved with its password" 'net "Willow" | grep -q "psk=\"12345678\""'; ok "the others are there and automatic" '[ $(grep -c "^network" $CONF) = 3 ] && ! grep -q disabled $CONF'; ok "AutoBleem's screen shows it" '[ "$(head -1 $T/etc/autobleem/ssid.cfg)" = "Willow" ]';;
 details) ok "tested" 'grep "test: router" $OUT/abwifi.log | grep -q "names ok"';;
+deadrouter) ok "its old answer does not count: the router does not answer" 'grep "test: router" $OUT/abwifi.log | grep -q "router ${WANT:-no}, names no, Internet -1"';;
 saved) ok "the password shown" 'said "a password shown"'; ok "nothing changed" '! grep -q SAVE_CONFIG $OUT/fake.log';;
 change) ok "connected with the new one, and saved" 'said "Connected to \"bluebird-office\"" && net bluebird-office | grep -q "psk=\"abcdefgh\""';;
 changewrong) ok "the first connection is not taken for the new password's" 'grep -q "DISCONNECT -> OK" $OUT/fake.log && said "asked: Wrong password"'; ok "the saved password stays" 'net bluebird-home | grep -q "\"correct-pass\""';;
@@ -125,6 +132,7 @@ off) ok "off, then on" 'said "The Wi-Fi is off. It stays off" && said "The Wi-Fi
 offboot) ok "nothing started while off" 'said "Turn the Wi-Fi on first"'; ok "on: the driver loaded, connected" 'grep -q "modprobe 8188eu" $OUT/calls && said "The Wi-Fi is on - connecting" && [ -z "$(ls $T/etc/modprobe.d)" ]';;
 nostick) ok "told, then noticed" 'said "Plug the Wi-Fi stick in first" && said "A Wi-Fi stick was plugged in" && grep -q PING $OUT/fake.log';;
 fix) ok "installed" 'grep -qx install $OUT/calls && said "Installed. Now unplug"';;
+update) ok "asked for the new part, installed at once" 'said "asked: Add the part that keeps the Wi-Fi connected?" && grep -qx install $OUT/calls && said "Installed and in use: nothing to unplug."';;
 restore) ok "the networks are kept" 'grep -qx undo $OUT/calls && [ $(grep -c "^network" $CONF) = 2 ]';;
 restoreall) ok "the networks are forgotten, by the running Wi-Fi too" 'grep -qx undo-all $OUT/calls && grep -q RECONFIGURE $OUT/fake.log && ! grep -q "^network" $CONF';;
 failed) ok "told" 'said "The original files are back."';;
